@@ -1,0 +1,65 @@
+package com.krug.friendservice;
+
+import com.krug.friendservice.config.ApplicationConfig;
+import com.krug.friendservice.controller.Documentation;
+import com.krug.friendservice.controller.ReferralController;
+import com.krug.friendservice.exception.GlobalExceptionHandler;
+import com.krug.friendservice.model.entity.User;
+import com.krug.friendservice.repository.UserRepository;
+import com.krug.friendservice.security.JwtAuthentication;
+import com.krug.friendservice.service.GetReferralCodeService;
+import com.sun.net.httpserver.HttpServer;
+import org.glassfish.jersey.jdkhttp.JdkHttpServerFactory;
+import org.glassfish.jersey.server.ResourceConfig;
+import org.hibernate.SessionFactory;
+import org.hibernate.cfg.Configuration;
+
+import java.net.URI;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public final class Application {
+
+    private Application() {}
+
+    public static void main(String[] args) throws Exception {
+        ApplicationConfig config = ApplicationConfig.load();
+        JwtAuthentication authentication = JwtAuthentication.create(config);
+        SessionFactory sessions = new Configuration()
+                .addAnnotatedClass(User.class)
+                .setProperty("hibernate.connection.url", config.require("JDBC_URL", "datasources.default.url"))
+                .setProperty("hibernate.connection.username", config.require("JDBC_USER", "datasources.default.username"))
+                .setProperty("hibernate.connection.password", config.require("JDBC_PASSWORD", "datasources.default.password"))
+                .setProperty("hibernate.hbm2ddl.auto", config.value("hibernate.hbm2ddl.auto", "none"))
+                .setProperty("hibernate.connection.provider_class", "org.hibernate.hikaricp.internal.HikariCPConnectionProvider")
+                .buildSessionFactory();
+
+        try {
+            ResourceConfig resources = resources(new UserRepository(sessions), authentication);
+            URI uri = new URI("http", null, config.value("HTTP_HOST", config.value("server.host", "127.0.0.1")),
+                    Integer.parseInt(config.value("HTTP_PORT", config.value("server.port", "8080"))),
+                    "/", null, null);
+            HttpServer server = JdkHttpServerFactory.createHttpServer(uri, resources, false);
+            ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+            server.setExecutor(executor);
+            server.start();
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                server.stop(1);
+                executor.close();
+                sessions.close();
+            }, "friend-service-shutdown"));
+        } catch (Exception exception) {
+            sessions.close();
+            throw exception;
+        }
+    }
+
+    static ResourceConfig resources(UserRepository users, JwtAuthentication authentication) {
+        ReferralController referral = new ReferralController(new GetReferralCodeService(users));
+        ResourceConfig resources = new ResourceConfig(Documentation.class)
+                .register(referral)
+                .register(authentication);
+        GlobalExceptionHandler.register(resources);
+        return resources;
+    }
+}
