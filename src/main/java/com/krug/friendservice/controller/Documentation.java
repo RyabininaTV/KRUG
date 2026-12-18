@@ -34,7 +34,8 @@ public class Documentation {
                 .components(new Components().addSecuritySchemes("bearerAuth",
                         new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")
                                 .description("JWT внешнего издателя с подписью RS256. Введите токен без префикса Bearer.")));
-        return Json.pretty(new Reader(spec).read(Set.of(ReferralController.class)));
+        return Json.pretty(new Reader(spec).read(Set.of(
+                ReferralController.class, FriendRequestController.class, FriendController.class)));
     }
 
     @GET

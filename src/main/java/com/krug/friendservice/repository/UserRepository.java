@@ -2,6 +2,7 @@ package com.krug.friendservice.repository;
 
 import com.krug.friendservice.model.sql.response.GetReferralCodeSqlResponse;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 
 import java.util.Optional;
@@ -17,5 +18,12 @@ public class UserRepository {
                 .setParameter("userId", userId)
                 .uniqueResultOptional()
                 .map(GetReferralCodeSqlResponse::new));
+    }
+
+    public boolean exists(Session session, long userId) {
+        return session.createSelectionQuery(
+                        "select count(u) from FriendUser u where u.id = :userId", Long.class)
+                .setParameter("userId", userId)
+                .getSingleResult() > 0;
     }
 }

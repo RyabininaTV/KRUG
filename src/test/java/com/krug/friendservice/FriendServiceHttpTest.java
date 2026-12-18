@@ -50,6 +50,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.krug.friendservice.repository.FriendRequestRepository;
+import com.krug.friendservice.repository.FriendshipRepository;
+import org.hibernate.SessionFactory;
+
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class FriendServiceHttpTest {
 
@@ -239,7 +243,8 @@ class FriendServiceHttpTest {
         when(config.require("JWT_JWKS_URL", "jwt.jwks-url"))
                 .thenReturn("http://127.0.0.1:" + keys.getAddress().getPort() + "/jwks");
         return JdkHttpServerFactory.createHttpServer(URI.create("http://127.0.0.1:0/"),
-                Application.resources(users, JwtAuthentication.create(config)));
+                Application.resources(mock(SessionFactory.class), users, mock(FriendRequestRepository.class),
+                        mock(FriendshipRepository.class), JwtAuthentication.create(config)));
     }
 
     private JWTClaimsSet.Builder claims(String subject) {

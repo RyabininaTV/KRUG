@@ -2,12 +2,22 @@ package com.krug.friendservice;
 
 import com.krug.friendservice.config.ApplicationConfig;
 import com.krug.friendservice.controller.Documentation;
+import com.krug.friendservice.controller.FriendController;
+import com.krug.friendservice.controller.FriendRequestController;
 import com.krug.friendservice.controller.ReferralController;
 import com.krug.friendservice.exception.GlobalExceptionHandler;
+import com.krug.friendservice.model.entity.FriendRequest;
+import com.krug.friendservice.model.entity.Friendship;
 import com.krug.friendservice.model.entity.User;
+import com.krug.friendservice.repository.FriendRequestRepository;
+import com.krug.friendservice.repository.FriendshipRepository;
 import com.krug.friendservice.repository.UserRepository;
 import com.krug.friendservice.security.JwtAuthentication;
+import com.krug.friendservice.service.AcceptFriendRequestService;
+import com.krug.friendservice.service.DeleteFriendService;
+import com.krug.friendservice.service.GetFriendsService;
 import com.krug.friendservice.service.GetReferralCodeService;
+import com.krug.friendservice.service.RejectFriendRequestService;
 import com.sun.net.httpserver.HttpServer;
 import org.glassfish.jersey.jdkhttp.JdkHttpServerFactory;
 import org.glassfish.jersey.server.ResourceConfig;
@@ -27,6 +37,8 @@ public final class Application {
         JwtAuthentication authentication = JwtAuthentication.create(config);
         SessionFactory sessions = new Configuration()
                 .addAnnotatedClass(User.class)
+                .addAnnotatedClass(FriendRequest.class)
+                .addAnnotatedClass(Friendship.class)
                 .setProperty("hibernate.connection.url", config.require("JDBC_URL", "datasources.default.url"))
                 .setProperty("hibernate.connection.username", config.require("JDBC_USER", "datasources.default.username"))
                 .setProperty("hibernate.connection.password", config.require("JDBC_PASSWORD", "datasources.default.password"))
@@ -35,7 +47,8 @@ public final class Application {
                 .buildSessionFactory();
 
         try {
-            ResourceConfig resources = resources(new UserRepository(sessions), authentication);
+            ResourceConfig resources = resources(sessions, new UserRepository(sessions),
+                    new FriendRequestRepository(), new FriendshipRepository(), authentication);
             URI uri = new URI("http", null, config.value("HTTP_HOST", config.value("server.host", "127.0.0.1")),
                     Integer.parseInt(config.value("HTTP_PORT", config.value("server.port", "8080"))),
                     "/", null, null);
@@ -54,10 +67,21 @@ public final class Application {
         }
     }
 
-    static ResourceConfig resources(UserRepository users, JwtAuthentication authentication) {
+    static ResourceConfig resources(SessionFactory sessions, UserRepository users,
+                                    FriendRequestRepository friendRequests, FriendshipRepository friendships,
+                                    JwtAuthentication authentication) {
         ReferralController referral = new ReferralController(new GetReferralCodeService(users));
+        FriendRequestController friendRequest = new FriendRequestController(
+                new AcceptFriendRequestService(sessions, users, friendRequests, friendships),
+                new RejectFriendRequestService(sessions, users, friendRequests));
+        FriendController friend = new FriendController(
+                new GetFriendsService(sessions, users, friendships),
+                new DeleteFriendService(sessions, users, friendships));
+
         ResourceConfig resources = new ResourceConfig(Documentation.class)
                 .register(referral)
+                .register(friendRequest)
+                .register(friend)
                 .register(authentication);
         GlobalExceptionHandler.register(resources);
         return resources;

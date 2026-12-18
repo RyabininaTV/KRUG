@@ -69,13 +69,22 @@ $env:JWT_AUDIENCE = "<значение aud для Friend Service>"
 
 ## 🐘 База данных
 
-Схема поддерживается на тестовом контуре. Hibernate отображает `public.users` через JPA-сущность. Автоматическое изменение схемы отключено.
+Схема поддерживается на тестовом контуре. Hibernate отображает `public.users`, `public.friend_requests` и `public.friendships` через JPA-сущности. Автоматическое изменение схемы отключено. Дружба хранится одной строкой на пару (`user_low_id < user_high_id`), поэтому она двусторонняя и без дублей.
 
 ---
 
 ## 📬 Эндпоинты
 
-[`GET /me/referral-code`](docs/endpoints/get-me-referral-code.md) возвращает реферальный код текущего пользователя. Для доступа нужен Bearer JWT. На странице операции приведены требования к токену, примеры запросов из PowerShell и ответы сервиса.
+Для всех операций нужен Bearer JWT.
+На странице каждой операции приведены примеры запросов из PowerShell, ответы и ошибки.
+
+| Операция | Назначение |
+| --- | --- |
+| [`GET /me/referral-code`](docs/endpoints/get-me-referral-code.md) | Реферальный код текущего пользователя |
+| [`POST /friend-requests/{id}/accept`](docs/endpoints/post-friend-requests-id-accept.md) | Принять входящую заявку и создать взаимную дружбу |
+| [`POST /friend-requests/{id}/reject`](docs/endpoints/post-friend-requests-id-reject.md) | Отклонить входящую заявку |
+| [`GET /me/friends`](docs/endpoints/get-me-friends.md) | Список своих друзей |
+| [`DELETE /me/friends/{friendId}`](docs/endpoints/delete-me-friends-friendid.md) | Удалить пользователя из друзей у обоих участников |
 
 ---
 
@@ -94,6 +103,15 @@ Swagger Core формирует спецификацию из аннотаций
 ## 🧪 Тестирование сервиса
 
 Для запуска тестов достаточно JDK 21 и зависимостей Gradle. Доступ к PostgreSQL, внешний JWT и локальный конфиг не требуются.
+
+- Юнит-тесты
+- проверяют смену статуса, повторы без дублей, запрет смены решения, права получателя, отсутствующую заявку и неизвестного пользователя:
+- [принятия](src/test/java/com/krug/friendservice/service/AcceptFriendRequestServiceTest.java),
+- [отклонения](src/test/java/com/krug/friendservice/service/RejectFriendRequestServiceTest.java),
+- [списка друзей](src/test/java/com/krug/friendservice/service/GetFriendsServiceTest.java)
+- [удаления из друзей](src/test/java/com/krug/friendservice/service/DeleteFriendServiceTest.java)
+- [HTTP-тесты друзей](src/test/java/com/krug/friendservice/FriendsHttpTest.java) запускают Jersey с тестовым JWT и проверяют для принятия, отклонения, списка и удаления друзей ответы `200`, `204`, `401`, `403`, `404` и `409`, JSON ошибок, повторы и описание операций в OpenAPI. Данные подменяются в памяти.
+
 
 ```powershell
 .\gradlew.bat test

@@ -12,6 +12,9 @@ public class User {
     @Id
     private Long id;
 
+    @Column(name = "login", nullable = false)
+    private String username;
+
     @Column(name = "referral_code", nullable = false)
     private String referralCode;
 
