@@ -3,6 +3,9 @@ package com.krug.friendservice.exception;
 import com.krug.friendservice.model.api.response.ErrorApiResponse;
 import com.krug.friendservice.model.api.response.ValidationErrorApiResponse;
 import com.krug.friendservice.model.api.response.ValidationErrorApiResponse.FieldErrorItemApiResponse;
+import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.ElementKind;
 import jakarta.ws.rs.BadRequestException;
@@ -29,7 +32,8 @@ public final class GlobalExceptionHandler {
     private GlobalExceptionHandler() {}
 
     public static void register(ResourceConfig config) {
-        config.register(Business.class).register(Validation.class)
+        config.register(Business.class).register(Validation.class).register(JacksonParse.class)
+                .register(JacksonMismatchedInput.class).register(JacksonInvalidFormat.class)
                 .register(BadRequest.class).register(Forbidden.class).register(Unexpected.class);
     }
 
@@ -69,6 +73,36 @@ public final class GlobalExceptionHandler {
     public static class BadRequest implements ExceptionMapper<BadRequestException> {
         @Override
         public Response toResponse(BadRequestException exception) {
+            return validation(List.of());
+        }
+    }
+
+    /**
+     * Ошибки чтения JSON от Jackson приводятся к формату валидации 9001 с пустым field_errors.
+     * Типы выбраны строго read-side: ошибки сериализации ответов ими не покрываются и остаются 500.
+     * Приоритет 1 нужен, чтобы на общем типе JsonParseException проектный маппер обошёл
+     * встроенный маппер jersey-media-json-jackson, отвечающий text/plain.
+     */
+    @jakarta.annotation.Priority(1)
+    public static class JacksonParse implements ExceptionMapper<JsonParseException> {
+        @Override
+        public Response toResponse(JsonParseException exception) {
+            return validation(List.of());
+        }
+    }
+
+    @jakarta.annotation.Priority(1)
+    public static class JacksonMismatchedInput implements ExceptionMapper<MismatchedInputException> {
+        @Override
+        public Response toResponse(MismatchedInputException exception) {
+            return validation(List.of());
+        }
+    }
+
+    @jakarta.annotation.Priority(1)
+    public static class JacksonInvalidFormat implements ExceptionMapper<InvalidFormatException> {
+        @Override
+        public Response toResponse(InvalidFormatException exception) {
             return validation(List.of());
         }
     }

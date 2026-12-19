@@ -85,6 +85,9 @@ $env:JWT_AUDIENCE = "<значение aud для Friend Service>"
 | [`POST /friend-requests/{id}/reject`](docs/endpoints/post-friend-requests-id-reject.md) | Отклонить входящую заявку |
 | [`GET /me/friends`](docs/endpoints/get-me-friends.md) | Список своих друзей |
 | [`DELETE /me/friends/{friendId}`](docs/endpoints/delete-me-friends-friendid.md) | Удалить пользователя из друзей у обоих участников |
+| [`POST /friend-requests`](docs/endpoints/post-friend-requests.md) | Отправить заявку в друзья |
+| [`GET /friend-requests/incoming`](docs/endpoints/get-friend-requests-incoming.md) | Входящие открытые заявки текущего пользователя |
+| [`DELETE /friend-requests/{id}`](docs/endpoints/delete-friend-requests-id.md) | Отменить свою открытую заявку (дополнительная операция P1) |
 
 ---
 

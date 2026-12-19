@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.krug.friendservice.config.ApplicationConfig;
 import com.krug.friendservice.model.entity.FriendRequest;
 import com.krug.friendservice.model.sql.response.FriendSqlResponse;
+import com.krug.friendservice.model.sql.response.IncomingFriendRequestSqlResponse;
 import com.krug.friendservice.repository.FriendRequestRepository;
 import com.krug.friendservice.repository.FriendshipRepository;
 import com.krug.friendservice.repository.UserRepository;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -105,6 +107,10 @@ class FriendsHttpTest {
             ((Consumer<Session>) call.getArgument(0)).accept(session);
             return null;
         }).when(sessions).inTransaction(any());
+        doAnswer(call -> {
+            assignId(call.getArgument(0), 41L);
+            return null;
+        }).when(session).persist(any());
         for (long existing : new long[]{1L, 2L, 3L, 4L, 6L}) {
             when(users.exists(session, existing)).thenReturn(true);
         }
@@ -237,6 +243,238 @@ class FriendsHttpTest {
                 """);
     }
 
+    // ---------- POST /friend-requests ----------
+
+    @Test
+    void senderSendsNewRequest() throws Exception {
+        HttpResponse<String> response = send("POST", "/friend-requests", "2", """
+                {"recipient_id":3}
+                """);
+
+        assertEquals(200, response.statusCode());
+        assertJson(response, """
+                {"id":41,"requester_id":2,"recipient_id":3,"status":"pending"}
+                """);
+        verify(session).persist(any(FriendRequest.class));
+        verify(friendRequests).findPendingBetween(session, 2L, 3L);
+    }
+
+    @Test
+    void repeatedSendOfOwnPendingRequestReturnsSameRecord() throws Exception {
+        when(friendRequests.findPendingBetween(session, 2L, 3L))
+                .thenReturn(Optional.of(new FriendRequest(41L, 2L, 3L, FriendRequest.PENDING)));
+
+        HttpResponse<String> response = send("POST", "/friend-requests", "2", "{\"recipient_id\":3}");
+
+        assertEquals(200, response.statusCode());
+        assertJson(response, """
+                {"id":41,"requester_id":2,"recipient_id":3,"status":"pending"}
+                """);
+        verify(session, never()).persist(any());
+    }
+
+    @Test
+    void counterPendingRequestConflicts() throws Exception {
+        when(friendRequests.findPendingBetween(session, 2L, 3L))
+                .thenReturn(Optional.of(new FriendRequest(43L, 3L, 2L, FriendRequest.PENDING)));
+
+        HttpResponse<String> response = send("POST", "/friend-requests", "2", "{\"recipient_id\":3}");
+
+        assertEquals(409, response.statusCode());
+        assertJson(response, """
+                {"error_code":1407,"message":"Уже есть открытая встречная заявка в друзья"}
+                """);
+        verify(session, never()).persist(any());
+    }
+
+    @Test
+    void cannotSendRequestToSelf() throws Exception {
+        HttpResponse<String> response = send("POST", "/friend-requests", "2", "{\"recipient_id\":2}");
+
+        assertEquals(400, response.statusCode());
+        assertJson(response, """
+                {"error_code":1404,"message":"Нельзя отправить заявку в друзья самому себе"}
+                """);
+        verify(session, never()).persist(any());
+    }
+
+    @Test
+    void unknownRecipientReturnsNotFound() throws Exception {
+        HttpResponse<String> response = send("POST", "/friend-requests", "2", "{\"recipient_id\":7}");
+
+        assertEquals(404, response.statusCode());
+        assertJson(response, """
+                {"error_code":1405,"message":"Получатель не найден"}
+                """);
+        verify(session, never()).persist(any());
+    }
+
+    @Test
+    void existingFriendshipConflicts() throws Exception {
+        when(friendships.exists(session, 2L, 3L)).thenReturn(true);
+
+        HttpResponse<String> response = send("POST", "/friend-requests", "2", "{\"recipient_id\":3}");
+
+        assertEquals(409, response.statusCode());
+        assertJson(response, """
+                {"error_code":1406,"message":"Дружба между пользователями уже существует"}
+                """);
+        verify(session, never()).persist(any());
+    }
+
+    /**
+     * Тело с null вместо recipient_id даёт документированный ответ 400/9001 с field_errors.
+     * Имя поля зафиксировано по фактическому ответу; текст сообщения сознательно
+     * не привязывается, проверяется только его наличие.
+     */
+    @Test
+    void rejectsSendWithoutRecipientId() throws Exception {
+        HttpResponse<String> response = send("POST", "/friend-requests", "2", "{\"recipient_id\":null}");
+
+        assertEquals(400, response.statusCode());
+        assertTrue(response.headers().firstValue("Content-Type").orElseThrow().startsWith("application/json"));
+        JsonNode payload = json.readTree(response.body());
+        assertEquals(9001, payload.get("error_code").asInt());
+        assertEquals("Ошибка валидации запроса", payload.get("message").asText());
+        assertEquals(1, payload.get("field_errors").size());
+        assertEquals("request.recipient_id", payload.get("field_errors").get(0).get("field").asText());
+        assertFalse(payload.get("field_errors").get(0).get("message").asText().isBlank());
+        verify(session, never()).persist(any());
+    }
+
+    /**
+     * Пустой JSON-объект отвечает так же, как тело с null: после отказа от required creator
+     * property десериализация проходит и запрос уходит в bean-validation, которая даёт
+     * 400/9001 с field_errors по контракту ошибок проекта.
+     */
+    @Test
+    void rejectsEmptyJsonObjectWithDocumentedValidationError() throws Exception {
+        HttpResponse<String> response = send("POST", "/friend-requests", "2", "{}");
+
+        assertEquals(400, response.statusCode());
+        assertTrue(response.headers().firstValue("Content-Type").orElseThrow().startsWith("application/json"));
+        JsonNode payload = json.readTree(response.body());
+        assertEquals(9001, payload.get("error_code").asInt());
+        assertEquals("Ошибка валидации запроса", payload.get("message").asText());
+        assertEquals("request.recipient_id", payload.get("field_errors").get(0).get("field").asText());
+        verify(session, never()).persist(any());
+    }
+
+    /** Сломанный JSON перехватывается read-side маппером Jackson: 400/9001 с пустым field_errors. */
+    @Test
+    void rejectsMalformedJsonBodyWithValidationError() throws Exception {
+        HttpResponse<String> response = send("POST", "/friend-requests", "2", "not json");
+
+        assertEquals(400, response.statusCode());
+        assertJson(response, """
+                {"error_code":9001,"message":"Ошибка валидации запроса","field_errors":[]}
+                """);
+        verify(session, never()).persist(any());
+    }
+
+    /** Неверный тип поля ловится read-side маппером InvalidFormatException: 400/9001, field_errors пустой. */
+    @Test
+    void rejectsRecipientIdOfWrongTypeWithValidationError() throws Exception {
+        HttpResponse<String> response = send("POST", "/friend-requests", "2", "{\"recipient_id\":\"abc\"}");
+
+        assertEquals(400, response.statusCode());
+        assertJson(response, """
+                {"error_code":9001,"message":"Ошибка валидации запроса","field_errors":[]}
+                """);
+        verify(session, never()).persist(any());
+    }
+
+    // ---------- GET /friend-requests/incoming ----------
+
+    @Test
+    void returnsIncomingRequestsOfCurrentUser() throws Exception {
+        when(friendRequests.getIncoming(session, 3L))
+                .thenReturn(List.of(new IncomingFriendRequestSqlResponse(41L, 2L, FriendRequest.PENDING)));
+
+        HttpResponse<String> response = send("GET", "/friend-requests/incoming", "3");
+
+        assertEquals(200, response.statusCode());
+        assertJson(response, """
+                {"items":[{"id":41,"requester_id":2,"status":"pending"}]}
+                """);
+        verify(friendRequests).getIncoming(session, 3L);
+    }
+
+    @Test
+    void returnsEmptyItemsWhenNoIncomingRequests() throws Exception {
+        when(friendRequests.getIncoming(session, 3L)).thenReturn(List.of());
+
+        HttpResponse<String> response = send("GET", "/friend-requests/incoming", "3");
+
+        assertEquals(200, response.statusCode());
+        assertJson(response, """
+                {"items":[]}
+                """);
+        verify(friendRequests).getIncoming(session, 3L);
+    }
+
+    // ---------- DELETE /friend-requests/{id} ----------
+
+    @Test
+    void senderCancelsPendingRequest() throws Exception {
+        givenRequest(41L, 2L, 3L, FriendRequest.PENDING);
+
+        HttpResponse<String> response = send("DELETE", "/friend-requests/41", "2");
+
+        assertEquals(200, response.statusCode());
+        assertJson(response, """
+                {"id":41,"status":"cancelled"}
+                """);
+    }
+
+    @Test
+    void repeatedCancelReturnsCancelled() throws Exception {
+        givenRequest(41L, 2L, 3L, FriendRequest.CANCELLED);
+
+        HttpResponse<String> response = send("DELETE", "/friend-requests/41", "2");
+
+        assertEquals(200, response.statusCode());
+        assertJson(response, """
+                {"id":41,"status":"cancelled"}
+                """);
+    }
+
+    @Test
+    void cannotCancelAcceptedRequest() throws Exception {
+        givenRequest(41L, 2L, 3L, FriendRequest.ACCEPTED);
+
+        HttpResponse<String> response = send("DELETE", "/friend-requests/41", "2");
+
+        assertEquals(409, response.statusCode());
+        assertJson(response, """
+                {"error_code":1409,"message":"Отменить можно только заявку в статусе pending"}
+                """);
+    }
+
+    @Test
+    void receiverCannotCancelRequest() throws Exception {
+        givenRequest(41L, 2L, 3L, FriendRequest.PENDING);
+
+        HttpResponse<String> response = send("DELETE", "/friend-requests/41", "3");
+
+        assertEquals(403, response.statusCode());
+        assertJson(response, """
+                {"error_code":1408,"message":"Отменить заявку может только её отправитель"}
+                """);
+    }
+
+    @Test
+    void cancelOfUnknownRequestReturnsNotFound() throws Exception {
+        when(friendRequests.findForUpdate(session, 99L)).thenReturn(Optional.empty());
+
+        HttpResponse<String> response = send("DELETE", "/friend-requests/99", "2");
+
+        assertEquals(404, response.statusCode());
+        assertJson(response, """
+                {"error_code":1401,"message":"Заявка в друзья не найдена"}
+                """);
+    }
+
     // ---------- GET /me/friends ----------
 
     @Test
@@ -281,26 +519,32 @@ class FriendsHttpTest {
     // ---------- Идентификация ----------
 
     @ParameterizedTest
-    @CsvSource({
-            "POST,/friend-requests/41/accept",
-            "POST,/friend-requests/41/reject",
-            "GET,/me/friends",
-            "DELETE,/me/friends/1"
-    })
-    void rejectsRequestWithoutToken(String method, String path) throws Exception {
-        assertUnauthorized(send(method, path, null));
+    @CsvSource(value = {
+            "POST,/friend-requests/41/accept,",
+            "POST,/friend-requests/41/reject,",
+            "GET,/me/friends,",
+            "DELETE,/me/friends/1,",
+            "POST,/friend-requests,'{\"recipient_id\":3}'",
+            "GET,/friend-requests/incoming,",
+            "DELETE,/friend-requests/41,"
+    }, quoteCharacter = '\'')
+    void rejectsRequestWithoutToken(String method, String path, String body) throws Exception {
+        assertUnauthorized(send(method, path, null, body));
         verifyNoInteractions(friendRequests, friendships);
     }
 
     @ParameterizedTest
-    @CsvSource({
-            "POST,/friend-requests/41/accept",
-            "POST,/friend-requests/41/reject",
-            "GET,/me/friends",
-            "DELETE,/me/friends/1"
-    })
-    void rejectsTokenOfUnknownUser(String method, String path) throws Exception {
-        assertUnauthorized(send(method, path, "42"));
+    @CsvSource(value = {
+            "POST,/friend-requests/41/accept,",
+            "POST,/friend-requests/41/reject,",
+            "GET,/me/friends,",
+            "DELETE,/me/friends/1,",
+            "POST,/friend-requests,'{\"recipient_id\":3}'",
+            "GET,/friend-requests/incoming,",
+            "DELETE,/friend-requests/41,"
+    }, quoteCharacter = '\'')
+    void rejectsTokenOfUnknownUser(String method, String path, String body) throws Exception {
+        assertUnauthorized(send(method, path, "42", body));
         verifyNoInteractions(friendRequests, friendships);
     }
 
@@ -336,11 +580,63 @@ class FriendsHttpTest {
         assertFalse(deleteFriend.at("/responses/204").has("content"));
     }
 
+    @Test
+    void publishesOpenApiForSendIncomingAndCancelEndpoints() throws Exception {
+        HttpResponse<String> response = send("GET", "/openapi", null);
+
+        assertEquals(200, response.statusCode());
+        JsonNode paths = json.readTree(response.body()).path("paths");
+
+        JsonNode sendRequest = paths.path("/friend-requests").path("post");
+        assertTrue(sendRequest.at("/security/0").has("bearerAuth"));
+        assertEquals("#/components/schemas/FriendRequestSentApiResponse",
+                sendRequest.at("/responses/200/content/application~1json/schema/$ref").asText());
+        JsonNode badRequest = sendRequest.at("/responses/400/content/application~1json/schema");
+        assertEquals("#/components/schemas/ErrorApiResponse", badRequest.at("/oneOf/0/$ref").asText());
+        assertEquals("#/components/schemas/ValidationErrorApiResponse", badRequest.at("/oneOf/1/$ref").asText());
+        for (String status : new String[]{"401", "404", "409", "500"}) {
+            assertEquals("#/components/schemas/ErrorApiResponse",
+                    sendRequest.at("/responses/" + status + "/content/application~1json/schema/$ref").asText(),
+                    "send " + status);
+        }
+
+        JsonNode incoming = paths.path("/friend-requests/incoming").path("get");
+        assertTrue(incoming.at("/security/0").has("bearerAuth"));
+        assertEquals("#/components/schemas/GetIncomingFriendRequestsApiResponse",
+                incoming.at("/responses/200/content/application~1json/schema/$ref").asText());
+        for (String status : new String[]{"401", "500"}) {
+            assertEquals("#/components/schemas/ErrorApiResponse",
+                    incoming.at("/responses/" + status + "/content/application~1json/schema/$ref").asText(),
+                    "incoming " + status);
+        }
+
+        JsonNode cancel = paths.path("/friend-requests/{id}").path("delete");
+        assertTrue(cancel.at("/security/0").has("bearerAuth"));
+        assertEquals("#/components/schemas/FriendRequestDecisionApiResponse",
+                cancel.at("/responses/200/content/application~1json/schema/$ref").asText());
+        for (String status : new String[]{"401", "403", "404", "409", "500"}) {
+            assertEquals("#/components/schemas/ErrorApiResponse",
+                    cancel.at("/responses/" + status + "/content/application~1json/schema/$ref").asText(),
+                    "cancel " + status);
+        }
+    }
+
     // ---------- Вспомогательные методы ----------
 
     private void givenRequest(long id, long senderId, long receiverId, String status) {
         when(friendRequests.findForUpdate(session, id))
                 .thenReturn(Optional.of(new FriendRequest(id, senderId, receiverId, status)));
+    }
+
+    /** Имитирует присвоение id базой данных при вставке: у сущности нет сеттера. */
+    private static void assignId(Object entity, long id) {
+        try {
+            Field idField = FriendRequest.class.getDeclaredField("id");
+            idField.setAccessible(true);
+            idField.set(entity, id);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Не удалось присвоить id созданной заявке", failure);
+        }
     }
 
     private HttpServer startApi() throws Exception {
@@ -358,9 +654,20 @@ class FriendsHttpTest {
 
     /** Отправляет запрос без тела; subject = ID пользователя в JWT, null — без токена. */
     private HttpResponse<String> send(String method, String path, String subject) throws Exception {
+        return send(method, path, subject, null);
+    }
+
+    /** Отправляет запрос; body != null добавляет JSON-тело с Content-Type application/json. */
+    private HttpResponse<String> send(String method, String path, String subject, String body) throws Exception {
         URI uri = URI.create("http://127.0.0.1:" + api.getAddress().getPort() + path);
+        boolean hasBody = body != null && !body.isEmpty();
         HttpRequest.Builder request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
-                .method(method, HttpRequest.BodyPublishers.noBody());
+                .method(method, hasBody
+                        ? HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)
+                        : HttpRequest.BodyPublishers.noBody());
+        if (hasBody) {
+            request.header("Content-Type", "application/json");
+        }
         if (subject != null) {
             request.header("Authorization", bearer(subject));
         }

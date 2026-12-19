@@ -14,10 +14,13 @@ import com.krug.friendservice.repository.FriendshipRepository;
 import com.krug.friendservice.repository.UserRepository;
 import com.krug.friendservice.security.JwtAuthentication;
 import com.krug.friendservice.service.AcceptFriendRequestService;
+import com.krug.friendservice.service.CancelFriendRequestService;
 import com.krug.friendservice.service.DeleteFriendService;
 import com.krug.friendservice.service.GetFriendsService;
+import com.krug.friendservice.service.GetIncomingFriendRequestsService;
 import com.krug.friendservice.service.GetReferralCodeService;
 import com.krug.friendservice.service.RejectFriendRequestService;
+import com.krug.friendservice.service.SendFriendRequestService;
 import com.sun.net.httpserver.HttpServer;
 import org.glassfish.jersey.jdkhttp.JdkHttpServerFactory;
 import org.glassfish.jersey.server.ResourceConfig;
@@ -72,8 +75,11 @@ public final class Application {
                                     JwtAuthentication authentication) {
         ReferralController referral = new ReferralController(new GetReferralCodeService(users));
         FriendRequestController friendRequest = new FriendRequestController(
+                new SendFriendRequestService(sessions, users, friendRequests, friendships),
+                new GetIncomingFriendRequestsService(sessions, users, friendRequests),
                 new AcceptFriendRequestService(sessions, users, friendRequests, friendships),
-                new RejectFriendRequestService(sessions, users, friendRequests));
+                new RejectFriendRequestService(sessions, users, friendRequests),
+                new CancelFriendRequestService(sessions, users, friendRequests));
         FriendController friend = new FriendController(
                 new GetFriendsService(sessions, users, friendships),
                 new DeleteFriendService(sessions, users, friendships));
