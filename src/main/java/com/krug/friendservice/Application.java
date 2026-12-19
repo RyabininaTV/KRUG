@@ -5,18 +5,25 @@ import com.krug.friendservice.controller.Documentation;
 import com.krug.friendservice.controller.FriendController;
 import com.krug.friendservice.controller.FriendRequestController;
 import com.krug.friendservice.controller.ReferralController;
+import com.krug.friendservice.controller.ReferralsController;
+import com.krug.friendservice.controller.UserController;
 import com.krug.friendservice.exception.GlobalExceptionHandler;
 import com.krug.friendservice.model.entity.FriendRequest;
 import com.krug.friendservice.model.entity.Friendship;
 import com.krug.friendservice.model.entity.User;
+import com.krug.friendservice.model.entity.Referral;
 import com.krug.friendservice.repository.FriendRequestRepository;
 import com.krug.friendservice.repository.FriendshipRepository;
 import com.krug.friendservice.repository.UserRepository;
+import com.krug.friendservice.repository.ReferralRepository;
 import com.krug.friendservice.security.JwtAuthentication;
 import com.krug.friendservice.service.AcceptFriendRequestService;
 import com.krug.friendservice.service.DeleteFriendService;
 import com.krug.friendservice.service.GetFriendsService;
 import com.krug.friendservice.service.GetReferralCodeService;
+import com.krug.friendservice.service.GetReferralsService;
+import com.krug.friendservice.service.RegisterUserService;
+import com.krug.friendservice.service.ReferralCodeGenerator;
 import com.krug.friendservice.service.RejectFriendRequestService;
 import com.sun.net.httpserver.HttpServer;
 import org.glassfish.jersey.jdkhttp.JdkHttpServerFactory;
@@ -37,6 +44,7 @@ public final class Application {
         JwtAuthentication authentication = JwtAuthentication.create(config);
         SessionFactory sessions = new Configuration()
                 .addAnnotatedClass(User.class)
+                .addAnnotatedClass(Referral.class)
                 .addAnnotatedClass(FriendRequest.class)
                 .addAnnotatedClass(Friendship.class)
                 .setProperty("hibernate.connection.url", config.require("JDBC_URL", "datasources.default.url"))
@@ -71,6 +79,10 @@ public final class Application {
                                     FriendRequestRepository friendRequests, FriendshipRepository friendships,
                                     JwtAuthentication authentication) {
         ReferralController referral = new ReferralController(new GetReferralCodeService(users));
+        ReferralRepository referrals = new ReferralRepository();
+        UserController registration = new UserController(
+                new RegisterUserService(sessions, users, referrals, new ReferralCodeGenerator()));
+        ReferralsController invited = new ReferralsController(new GetReferralsService(sessions, users, referrals));
         FriendRequestController friendRequest = new FriendRequestController(
                 new AcceptFriendRequestService(sessions, users, friendRequests, friendships),
                 new RejectFriendRequestService(sessions, users, friendRequests));
@@ -80,6 +92,8 @@ public final class Application {
 
         ResourceConfig resources = new ResourceConfig(Documentation.class)
                 .register(referral)
+                .register(registration)
+                .register(invited)
                 .register(friendRequest)
                 .register(friend)
                 .register(authentication);
