@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
@@ -372,7 +373,7 @@ class FriendsHttpTest {
         verify(session, never()).persist(any());
     }
 
-    /** Неверный тип поля ловится read-side маппером InvalidFormatException: 400/9001, field_errors пустой. */
+    /** При неверном типе поля возвращается 400/9001 с пустым field_errors. */
     @Test
     void rejectsRecipientIdOfWrongTypeWithValidationError() throws Exception {
         HttpResponse<String> response = send("POST", "/friend-requests", "2", "{\"recipient_id\":\"abc\"}");
@@ -381,6 +382,23 @@ class FriendsHttpTest {
         assertJson(response, """
                 {"error_code":9001,"message":"Ошибка валидации запроса","field_errors":[]}
                 """);
+        verify(session, never()).persist(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "null",
+            "{\"recipient_id\":3.9}",
+            "{\"recipient_id\":3.0}",
+            "{\"recipient_id\":3e0}",
+            "{\"recipient_id\":\"3\"}",
+            "{\"recipient_id\":9223372036854775808}"
+    })
+    void rejectsNullBodyOrInvalidRecipientIdBeforeWriting(String body) throws Exception {
+        HttpResponse<String> response = send("POST", "/friend-requests", "2", body);
+
+        assertEquals(400, response.statusCode());
+        assertEquals(9001, json.readTree(response.body()).path("error_code").asInt());
         verify(session, never()).persist(any());
     }
 

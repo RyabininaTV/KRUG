@@ -21,6 +21,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
@@ -96,7 +97,7 @@ public class FriendRequestController {
                             {"error_code":9999,"message":"Внутренняя ошибка сервера"}
                             """)))
     public FriendRequestSentApiResponse send(
-            @Valid SendFriendRequestRequest request,
+            @Valid @NotNull SendFriendRequestRequest request,
             @Context SecurityContext security) {
         return sendService.send(currentUserId(security), request);
     }
