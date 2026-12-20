@@ -75,11 +75,13 @@ $env:JWT_AUDIENCE = "<значение aud для Friend Service>"
 
 ## 📬 Эндпоинты
 
-Для всех операций нужен Bearer JWT.
+Регистрация открыта. Для остальных операций нужен Bearer JWT.
 На странице каждой операции приведены примеры запросов из PowerShell, ответы и ошибки.
 
 | Операция | Назначение |
 | --- | --- |
+| [`POST /users`](docs/endpoints/post-users.md) | Регистрация с кодом приглашения или без него |
+| [`GET /me/referrals`](docs/endpoints/get-me-referrals.md) | Список и количество приглашённых |
 | [`GET /me/referral-code`](docs/endpoints/get-me-referral-code.md) | Реферальный код текущего пользователя |
 | [`POST /friend-requests/{id}/accept`](docs/endpoints/post-friend-requests-id-accept.md) | Принять входящую заявку и создать взаимную дружбу |
 | [`POST /friend-requests/{id}/reject`](docs/endpoints/post-friend-requests-id-reject.md) | Отклонить входящую заявку |
