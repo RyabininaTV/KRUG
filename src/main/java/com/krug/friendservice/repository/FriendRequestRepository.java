@@ -2,6 +2,7 @@ package com.krug.friendservice.repository;
 
 import com.krug.friendservice.model.entity.FriendRequest;
 import com.krug.friendservice.model.sql.response.IncomingFriendRequestSqlResponse;
+import com.krug.friendservice.model.sql.response.OutgoingFriendRequestSqlResponse;
 import jakarta.persistence.LockModeType;
 import org.hibernate.Session;
 
@@ -48,6 +49,19 @@ public class FriendRequestRepository {
                         where r.status = :status and r.receiverId = :userId
                         order by r.id asc
                         """, IncomingFriendRequestSqlResponse.class)
+                .setParameter("status", FriendRequest.PENDING)
+                .setParameter("userId", userId)
+                .getResultList();
+    }
+
+    public List<OutgoingFriendRequestSqlResponse> getOutgoing(Session session, long userId) {
+        return session.createSelectionQuery("""
+                        select new com.krug.friendservice.model.sql.response.OutgoingFriendRequestSqlResponse(
+                                r.id, r.receiverId, r.status)
+                        from FriendRequest r
+                        where r.status = :status and r.senderId = :userId
+                        order by r.id asc
+                        """, OutgoingFriendRequestSqlResponse.class)
                 .setParameter("status", FriendRequest.PENDING)
                 .setParameter("userId", userId)
                 .getResultList();

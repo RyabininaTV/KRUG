@@ -6,6 +6,7 @@ import com.krug.friendservice.config.ApplicationConfig;
 import com.krug.friendservice.model.entity.FriendRequest;
 import com.krug.friendservice.model.sql.response.FriendSqlResponse;
 import com.krug.friendservice.model.sql.response.IncomingFriendRequestSqlResponse;
+import com.krug.friendservice.model.sql.response.OutgoingFriendRequestSqlResponse;
 import com.krug.friendservice.repository.FriendRequestRepository;
 import com.krug.friendservice.repository.FriendshipRepository;
 import com.krug.friendservice.repository.UserRepository;
@@ -431,6 +432,38 @@ class FriendsHttpTest {
         verify(friendRequests).getIncoming(session, 3L);
     }
 
+    // ---------- GET /friend-requests/outgoing ----------
+
+    @Test
+    void returnsOutgoingRequestsOfCurrentSenderOnRepeatedReads() throws Exception {
+        when(friendRequests.getOutgoing(session, 2L))
+                .thenReturn(List.of(new OutgoingFriendRequestSqlResponse(41L, 3L, FriendRequest.PENDING)));
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            HttpResponse<String> response = send("GET", "/friend-requests/outgoing", "2");
+
+            assertEquals(200, response.statusCode());
+            assertJson(response, """
+                    {"items":[{"id":41,"recipient_id":3,"status":"pending"}]}
+                    """);
+        }
+        verify(friendRequests, times(2)).getOutgoing(session, 2L);
+        verify(session, never()).persist(any());
+    }
+
+    @Test
+    void returnsEmptyItemsWhenNoOutgoingRequests() throws Exception {
+        when(friendRequests.getOutgoing(session, 4L)).thenReturn(List.of());
+
+        HttpResponse<String> response = send("GET", "/friend-requests/outgoing", "4");
+
+        assertEquals(200, response.statusCode());
+        assertJson(response, """
+                {"items":[]}
+                """);
+        verify(friendRequests).getOutgoing(session, 4L);
+    }
+
     // ---------- DELETE /friend-requests/{id} ----------
 
     @Test
@@ -544,6 +577,7 @@ class FriendsHttpTest {
             "DELETE,/me/friends/1,",
             "POST,/friend-requests,'{\"recipient_id\":3}'",
             "GET,/friend-requests/incoming,",
+            "GET,/friend-requests/outgoing,",
             "DELETE,/friend-requests/41,"
     }, quoteCharacter = '\'')
     void rejectsRequestWithoutToken(String method, String path, String body) throws Exception {
@@ -559,6 +593,7 @@ class FriendsHttpTest {
             "DELETE,/me/friends/1,",
             "POST,/friend-requests,'{\"recipient_id\":3}'",
             "GET,/friend-requests/incoming,",
+            "GET,/friend-requests/outgoing,",
             "DELETE,/friend-requests/41,"
     }, quoteCharacter = '\'')
     void rejectsTokenOfUnknownUser(String method, String path, String body) throws Exception {
@@ -599,7 +634,7 @@ class FriendsHttpTest {
     }
 
     @Test
-    void publishesOpenApiForSendIncomingAndCancelEndpoints() throws Exception {
+    void publishesOpenApiForFriendRequestEndpoints() throws Exception {
         HttpResponse<String> response = send("GET", "/openapi", null);
 
         assertEquals(200, response.statusCode());
@@ -618,15 +653,8 @@ class FriendsHttpTest {
                     "send " + status);
         }
 
-        JsonNode incoming = paths.path("/friend-requests/incoming").path("get");
-        assertTrue(incoming.at("/security/0").has("bearerAuth"));
-        assertEquals("#/components/schemas/GetIncomingFriendRequestsApiResponse",
-                incoming.at("/responses/200/content/application~1json/schema/$ref").asText());
-        for (String status : new String[]{"401", "500"}) {
-            assertEquals("#/components/schemas/ErrorApiResponse",
-                    incoming.at("/responses/" + status + "/content/application~1json/schema/$ref").asText(),
-                    "incoming " + status);
-        }
+        assertRequestListContract(paths, "/friend-requests/incoming", "GetIncomingFriendRequestsApiResponse");
+        assertRequestListContract(paths, "/friend-requests/outgoing", "GetOutgoingFriendRequestsApiResponse");
 
         JsonNode cancel = paths.path("/friend-requests/{id}").path("delete");
         assertTrue(cancel.at("/security/0").has("bearerAuth"));
@@ -640,6 +668,19 @@ class FriendsHttpTest {
     }
 
     // ---------- Вспомогательные методы ----------
+
+    private void assertRequestListContract(JsonNode paths, String path, String responseSchema) {
+        JsonNode operation = paths.path(path).path("get");
+        assertTrue(operation.at("/security/0").has("bearerAuth"), path);
+        assertEquals("#/components/schemas/" + responseSchema,
+                operation.at("/responses/200/content/application~1json/schema/$ref").asText(), path);
+        assertTrue(operation.at("/responses/401/headers").has("WWW-Authenticate"), path);
+        for (String status : new String[]{"401", "500"}) {
+            assertEquals("#/components/schemas/ErrorApiResponse",
+                    operation.at("/responses/" + status + "/content/application~1json/schema/$ref").asText(),
+                    path + " " + status);
+        }
+    }
 
     private void givenRequest(long id, long senderId, long receiverId, String status) {
         when(friendRequests.findForUpdate(session, id))

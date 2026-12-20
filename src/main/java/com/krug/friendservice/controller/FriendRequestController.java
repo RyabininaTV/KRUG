@@ -5,11 +5,13 @@ import com.krug.friendservice.model.api.response.ErrorApiResponse;
 import com.krug.friendservice.model.api.response.FriendRequestDecisionApiResponse;
 import com.krug.friendservice.model.api.response.FriendRequestSentApiResponse;
 import com.krug.friendservice.model.api.response.GetIncomingFriendRequestsApiResponse;
+import com.krug.friendservice.model.api.response.GetOutgoingFriendRequestsApiResponse;
 import com.krug.friendservice.model.api.response.ValidationErrorApiResponse;
 import com.krug.friendservice.security.Authenticated;
 import com.krug.friendservice.service.AcceptFriendRequestService;
 import com.krug.friendservice.service.CancelFriendRequestService;
 import com.krug.friendservice.service.GetIncomingFriendRequestsService;
+import com.krug.friendservice.service.GetOutgoingFriendRequestsService;
 import com.krug.friendservice.service.RejectFriendRequestService;
 import com.krug.friendservice.service.SendFriendRequestService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -42,6 +44,7 @@ public class FriendRequestController {
 
     private final SendFriendRequestService sendService;
     private final GetIncomingFriendRequestsService getIncomingService;
+    private final GetOutgoingFriendRequestsService getOutgoingService;
     private final AcceptFriendRequestService acceptService;
     private final RejectFriendRequestService rejectService;
     private final CancelFriendRequestService cancelService;
@@ -126,6 +129,32 @@ public class FriendRequestController {
                             """)))
     public GetIncomingFriendRequestsApiResponse getIncoming(@Context SecurityContext security) {
         return getIncomingService.getIncoming(currentUserId(security));
+    }
+
+    @GET
+    @Path("outgoing")
+    @Operation(summary = "Получить исходящие заявки в друзья",
+            description = "Открытые (pending) заявки, отправленные текущим пользователем, по возрастанию ID. "
+                    + "При отсутствии открытых заявок возвращается пустой список.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @ApiResponse(responseCode = "200", description = "Список исходящих заявок текущего пользователя",
+            content = @Content(schema = @Schema(implementation = GetOutgoingFriendRequestsApiResponse.class),
+                    examples = @ExampleObject(value = """
+                            {"items":[{"id":41,"recipient_id":3,"status":"pending"}]}
+                            """)))
+    @ApiResponse(responseCode = "401", description = "Токен отсутствует, отклонён или пользователь не найден",
+            headers = @Header(name = "WWW-Authenticate", schema = @Schema(type = "string", example = "Bearer")),
+            content = @Content(schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(value = """
+                            {"error_code":1101,"message":"Требуется действующий токен пользователя"}
+                            """)))
+    @ApiResponse(responseCode = "500", description = "Ошибка сервера",
+            content = @Content(schema = @Schema(implementation = ErrorApiResponse.class),
+                    examples = @ExampleObject(value = """
+                            {"error_code":9999,"message":"Внутренняя ошибка сервера"}
+                            """)))
+    public GetOutgoingFriendRequestsApiResponse getOutgoing(@Context SecurityContext security) {
+        return getOutgoingService.getOutgoing(currentUserId(security));
     }
 
     @POST

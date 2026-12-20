@@ -89,6 +89,7 @@ $env:JWT_AUDIENCE = "<значение aud для Friend Service>"
 | [`DELETE /me/friends/{friendId}`](docs/endpoints/delete-me-friends-friendid.md) | Удалить пользователя из друзей у обоих участников |
 | [`POST /friend-requests`](docs/endpoints/post-friend-requests.md) | Отправить заявку в друзья |
 | [`GET /friend-requests/incoming`](docs/endpoints/get-friend-requests-incoming.md) | Входящие открытые заявки текущего пользователя |
+| [`GET /friend-requests/outgoing`](docs/endpoints/get-friend-requests-outgoing.md) | Исходящие открытые заявки текущего пользователя (дополнительная операция P1) |
 | [`DELETE /friend-requests/{id}`](docs/endpoints/delete-friend-requests-id.md) | Отменить свою открытую заявку (дополнительная операция P1) |
 
 ---
