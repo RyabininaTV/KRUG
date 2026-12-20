@@ -131,6 +131,27 @@ class RegistrationHttpTest {
     }
 
     @Test
+    void registersWith64CharacterUsername() throws Exception {
+        String username = "a".repeat(64);
+        when(users.create(eq(session), eq(username), anyString())).thenReturn(6L);
+        HttpResponse<String> response = post("{\"username\":\"" + username + "\"}");
+        assertEquals(200, response.statusCode());
+        assertEquals(username, json.readTree(response.body()).path("username").asText());
+        verify(users).create(eq(session), eq(username), anyString());
+    }
+
+    @Test
+    void rejects65CharacterUsernameBeforeWriting() throws Exception {
+        String username = "a".repeat(65);
+        HttpResponse<String> response = post("{\"username\":\"" + username + "\"}");
+        assertEquals(400, response.statusCode());
+        JsonNode body = json.readTree(response.body());
+        assertEquals(9001, body.path("error_code").asInt());
+        assertEquals("request.username", body.at("/field_errors/0/field").asText());
+        verify(users, never()).create(any(), anyString(), anyString());
+    }
+
+    @Test
     void rejectsBlankUsernameBeforeWriting() throws Exception {
         HttpResponse<String> response = post("{\"username\":\" \"}");
         assertEquals(400, response.statusCode());
