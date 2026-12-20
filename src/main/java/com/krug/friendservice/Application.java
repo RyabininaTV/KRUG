@@ -22,6 +22,7 @@ import com.krug.friendservice.service.CancelFriendRequestService;
 import com.krug.friendservice.service.DeleteFriendService;
 import com.krug.friendservice.service.GetFriendsService;
 import com.krug.friendservice.service.GetIncomingFriendRequestsService;
+import com.krug.friendservice.service.GetOutgoingFriendRequestsService;
 import com.krug.friendservice.service.GetReferralCodeService;
 import com.krug.friendservice.service.GetReferralsService;
 import com.krug.friendservice.service.RegisterUserService;
@@ -89,6 +90,7 @@ public final class Application {
         FriendRequestController friendRequest = new FriendRequestController(
                 new SendFriendRequestService(sessions, users, friendRequests, friendships),
                 new GetIncomingFriendRequestsService(sessions, users, friendRequests),
+                new GetOutgoingFriendRequestsService(sessions, users, friendRequests),
                 new AcceptFriendRequestService(sessions, users, friendRequests, friendships),
                 new RejectFriendRequestService(sessions, users, friendRequests),
                 new CancelFriendRequestService(sessions, users, friendRequests));
